@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090b1b"><title>ASURA RUSH | MELDORYN MEDIA</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080a18;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;touch-action:none}
+#game{display:block;width:100%;height:100%;background:#080a18}
+#hud{position:fixed;inset:0;pointer-events:none;padding:16px;display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.brand{font-weight:900;letter-spacing:2px;font-size:clamp(15px,3vw,22px);text-shadow:0 2px 15px #00d9ff}.brand small{display:block;font-size:9px;letter-spacing:3px;color:#9ba9d4}.stats{display:flex;gap:8px}.pill{background:#10172bd9;border:1px solid #5a6ca766;border-radius:12px;padding:8px 12px;min-width:72px;text-align:center;backdrop-filter:blur(8px)}.pill b{display:block;font-size:18px}.pill span{font-size:9px;letter-spacing:1.5px;color:#9eafd8}
+#bottom{display:flex;justify-content:space-between;align-items:end}.hint{font-size:11px;color:#b6c5e9;text-shadow:0 2px 6px #000;max-width:48%}.controls{display:flex;gap:9px;pointer-events:auto}.ctrl{width:58px;height:58px;border-radius:18px;border:1px solid #8adfff88;background:#13223dcc;color:white;font-size:23px;font-weight:800;box-shadow:0 0 22px #00cfff22;touch-action:none}.ctrl:active{background:#167a9b}
+#overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,#070a1bd9,#080b1dee);padding:20px;z-index:3}.panel{width:min(440px,100%);text-align:center;padding:28px 22px;border:1px solid #5de4ff66;border-radius:24px;background:linear-gradient(145deg,#14213bed,#0b1027f2);box-shadow:0 0 70px #00cfff20}.logo{font-size:clamp(34px,10vw,58px);line-height:1;font-weight:1000;letter-spacing:2px;background:linear-gradient(90deg,#fff,#6eeaff,#b89bff);color:transparent;background-clip:text}.sub{letter-spacing:4px;color:#9fb5e7;font-size:10px;margin:10px 0 20px}.desc{color:#c7d2f0;font-size:14px;line-height:1.6}.mainbtn{border:0;border-radius:14px;padding:14px 30px;margin-top:18px;background:linear-gradient(90deg,#00bfe8,#7466ff);color:white;font-weight:900;font-size:15px;letter-spacing:1px;box-shadow:0 8px 28px #00bfe855}.tips{font-size:11px;color:#91a5d5;margin-top:16px;line-height:1.7}.hidden{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top"><div class="brand">ASURA RUSH<small>MELDORYN MEDIA • ARCADE RUNNER</small></div><div class="stats"><div class="pill"><b id="score">0</b><span>SCORE</span></div><div class="pill"><b id="gems">0</b><span>ENERGY</span></div></div></div>
+ <div id="bottom"><div class="hint">← → change lane · ↑ or tap JUMP to leap</div><div class="controls"><button class="ctrl" id="left" aria-label="Left">◀</button><button class="ctrl" id="jump" aria-label="Jump">▲</button><button class="ctrl" id="right" aria-label="Right">▶</button></div></div>
+</div>
+<div id="overlay"><div class="panel"><div class="logo">ASURA<br>RUSH</div><div class="sub">THE LIGHTNING TRAIL</div><div class="desc" id="message">Race through the ancient sky roads, dodge the crystal barriers and collect glowing energy.</div><button class="mainbtn" id="start">START RUN</button><div class="tips">Move between 3 lanes • Jump over barriers • Collect energy orbs<br>Works on phone and computer</div></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score'),gemsEl=document.getElementById('gems'),overlay=document.getElementById('overlay'),startBtn=document.getElementById('start'),message=document.getElementById('message');
+let W=0,H=0,dpr=1,playing=false,last=0,elapsed=0,score=0,gems=0,speed=.34,spawn=0,objects=[],particles=[],lane=1,jump=0,playerZ=0,shake=0,best=0;
+const stars=Array.from({length:90},()=>({x:Math.random(),y:Math.random()*.65,r:Math.random()*1.7+.3,a:Math.random()*.7+.2}));
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+const horizon=()=>H*.34, roadBottom=()=>H*1.08, center=()=>W*.5;
+function roadX(t,l=0){const curve=Math.sin(elapsed*.22+t*2)*W*.045;return center()+curve+(l-1)*W*.105*t}
+function project(z,l){let t=1-z;let y=horizon()+t*t*(roadBottom()-horizon());let x=center()+Math.sin(elapsed*.22+t*2)*W*.045+(l-1)*W*.105*(.18+t*.82);let scale=.18+t*1.2;return{x,y,scale,t}}
+function rounded(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function drawBackground(){
+ let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#080b20');g.addColorStop(.55,'#19244a');g.addColorStop(1,'#10152c');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ stars.forEach(s=>{ctx.globalAlpha=s.a*(.7+.3*Math.sin(elapsed*2+s.x*8));ctx.fillStyle='#c5efff';ctx.beginPath();ctx.arc(s.x*W,s.y*H,s.r,0,Math.PI*2);ctx.fill()});ctx.globalAlpha=1;
+ // distant floating temples
+ for(let i=0;i<5;i++){let x=(i/4)*W+Math.sin(elapsed*.12+i)*12,y=horizon()-18+(i%2)*20;ctx.fillStyle='#28345e';ctx.beginPath();ctx.moveTo(x-42,y);ctx.lineTo(x-28,y-24);ctx.lineTo(x-10,y-24);ctx.lineTo(x,y-48);ctx.lineTo(x+10,y-24);ctx.lineTo(x+30,y-24);ctx.lineTo(x+44,y);ctx.fill();ctx.fillStyle='#24c7ed55';ctx.fillRect(x-3,y-35,6,35)}
+}
+function drawRoad(){
+ const h=horizon(),b=roadBottom(),c=center();
+ ctx.fillStyle='#111a36';ctx.beginPath();ctx.moveTo(c-W*.12,h);ctx.lineTo(c+W*.12,h);ctx.lineTo(c+W*.52,b);ctx.lineTo(c-W*.52,b);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#28dfff';ctx.lineWidth=3;ctx.shadowColor='#00dfff';ctx.shadowBlur=18;
+ [-.12,.12].forEach(v=>{ctx.beginPath();ctx.moveTo(c+W*v,h);ctx.lineTo(c+W*(v*4.3),b);ctx.stroke()});ctx.shadowBlur=0;
+ // scrolling lane marks
+ for(let i=0;i<13;i++){let z=((i/13+elapsed*speed*.55)%1),p=project(z,1);let width=W*.003+z*W*.009;ctx.fillStyle='#8bdfff88';ctx.fillRect(p.x-width/2,p.y,width,Math.max(2,z*12))}
+ // side glow rails
+ ctx.strokeStyle='#795cff88';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(c-W*.12,h);ctx.lineTo(c-W*.52,b);ctx.moveTo(c+W*.12,h);ctx.lineTo(c+W*.52,b);ctx.stroke();
+}
+function drawOrb(o){const p=project(o.z,o.l),r=10*p.scale;ctx.save();ctx.shadowColor='#53f7ff';ctx.shadowBlur=20*p.scale;let g=ctx.createRadialGradient(p.x-r*.3,p.y-r*.3,1,p.x,p.y,r);g.addColorStop(0,'#fff');g.addColorStop(.35,'#8fffff');g.addColorStop(1,'#00a9ff');ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y-r*1.8,r,0,Math.PI*2);ctx.fill();ctx.restore()}
+function drawBlock(o){const p=project(o.z,o.l),w=35*p.scale,h=48*p.scale,x=p.x-w/2,y=p.y-h;ctx.save();ctx.shadowColor='#ff4e91';ctx.shadowBlur=18*p.scale;let g=ctx.createLinearGradient(x,y,x+w,y+h);g.addColorStop(0,'#ffb0d0');g.addColorStop(.4,'#d33c82');g.addColorStop(1,'#551b65');ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(x,y,w,h,7*p.scale);ctx.fill();ctx.strokeStyle='#ffd6eb';ctx.lineWidth=2*p.scale;ctx.stroke();ctx.restore()}
+function drawPlayer(){
+ const p=project(.91,lane),ground=p.y-5,jh=jump*H*.18,scale=Math.min(W/390,1.25),x=p.x,y=ground-jh;
+ ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+ // shadow
+ ctx.globalAlpha=.3;ctx.fillStyle='#000';ctx.beginPath();ctx.ellipse(0,5+jh*.25,24,7,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ // luminous trail
+ ctx.shadowColor='#00dcff';ctx.shadowBlur=22;ctx.fillStyle='#26cfff';ctx.beginPath();ctx.moveTo(-10,12);ctx.lineTo(-24,30+Math.sin(elapsed*18)*5);ctx.lineTo(-4,20);ctx.lineTo(8,30+Math.cos(elapsed*16)*5);ctx.lineTo(11,10);ctx.fill();ctx.shadowBlur=0;
+ // stylized runner body
+ ctx.fillStyle='#1a2251';ctx.beginPath();ctx.ellipse(0,-4,16,23,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#e6f8ff';ctx.beginPath();ctx.arc(0,-27,12,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#1c2b60';ctx.beginPath();ctx.arc(0,-30,13,Math.PI,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#05cfff';ctx.fillRect(-8,-30,16,3);
+ ctx.strokeStyle='#8af4ff';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-9,8);ctx.lineTo(-16,19);ctx.moveTo(9,8);ctx.lineTo(16,19);ctx.moveTo(-6,15);ctx.lineTo(-9,28);ctx.moveTo(6,15);ctx.lineTo(9,28);ctx.stroke();
+ ctx.restore();
+}
+function burst(x,y,color){for(let i=0;i<12;i++)particles.push({x,y,vx:(Math.random()-.5)*180,vy:(Math.random()-.5)*180,life:.55,color})}
+function drawParticles(dt){particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;ctx.globalAlpha=Math.max(0,p.life*1.8);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,3,3)});ctx.globalAlpha=1;particles=particles.filter(p=>p.life>0)}
+function addObject(){let l=Math.floor(Math.random()*3);objects.push({z:0,l,type:Math.random()<.64?'block':'orb',passed:false});if(Math.random()<.38){let l2=(l+1+Math.floor(Math.random()*2))%3;objects.push({z:-.13,l:l2,type:'orb',passed:false})}}
+function update(dt){
+ elapsed+=dt;speed=Math.min(.62,.34+elapsed*.003);score+=dt*12;spawn-=dt;
+ if(spawn<=0){addObject();spawn=Math.max(.48,1.05-elapsed*.006)}
+ objects.forEach(o=>{o.z+=dt*speed;if(o.z>.79&&!o.passed){o.passed=true;if(o.l===lane){if(o.type==='orb'){gems++;score+=35;let p=project(o.z,o.l);burst(p.x,p.y,'#69faff')}else if(jump<.18){endRun();}}}});
+ objects=objects.filter(o=>o.z<1.08);
+ jump=Math.max(0,jump-dt*1.65);scoreEl.textContent=Math.floor(score);gemsEl.textContent=gems;
+}
+function render(dt){ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.88}drawBackground();drawRoad();objects.slice().sort((a,b)=>a.z-b.z).forEach(o=>o.type==='orb'?drawOrb(o):drawBlock(o));drawPlayer();drawParticles(dt);ctx.restore()}
+function loop(t){if(!playing)return;let dt=Math.min((t-last)/1000||0,.04);last=t;update(dt);render(dt);if(playing)requestAnimationFrame(loop)}
+function begin(){objects=[];particles=[];score=0;gems=0;elapsed=0;speed=.34;spawn=.4;lane=1;jump=0;playing=true;overlay.classList.add('hidden');last=performance.now();requestAnimationFrame(loop)}
+function endRun(){playing=false;shake=12;best=Math.max(best,Math.floor(score));message.innerHTML='Run complete!<br><b style="color:#72efff">Score: '+Math.floor(score)+' · Energy: '+gems+'</b><br>Try again and beat your best run: '+best;startBtn.textContent='RUN AGAIN';overlay.classList.remove('hidden')}
+function move(d){if(!playing)return;lane=Math.max(0,Math.min(2,lane+d))}
+function doJump(){if(playing&&jump===0)jump=1}
+document.getElementById('left').addEventListener('pointerdown',e=>{e.preventDefault();move(-1)});
+document.getElementById('right').addEventListener('pointerdown',e=>{e.preventDefault();move(1)});
+document.getElementById('jump').addEventListener('pointerdown',e=>{e.preventDefault();doJump()});
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')move(-1);if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')move(1);if(e.key==='ArrowUp'||e.key===' ')doJump()});
+startBtn.addEventListener('click',begin);
+drawBackground();drawRoad();drawPlayer();
+})();
+</script>
+</body></html>
